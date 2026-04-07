@@ -155,7 +155,7 @@ const impactMetrics = [
     target: 2000,
     suffix: '+',
   },
-  { key: 'dialects', icon: 'translate', label: 'Dialects Supported', target: 9, suffix: '' },
+  { key: 'dialects', icon: 'translate', label: 'Dialects Supported', target: 9, suffix: '+' },
   { key: 'people', icon: 'groups', label: 'People to Reach', target: 100, suffix: 'M+' },
 ]
 
@@ -254,6 +254,8 @@ const partnershipTypes = [
 
 const contactEmail = 'everlagafrica@gmail.com'
 const contactPhone = '+233 020 689 1111'
+const contactPhoneSecondary = '0362195550'
+const formspreeEndpoint = 'https://formspree.io/f/xreojbvz'
 
 const contactCards = [
   {
@@ -268,8 +270,13 @@ const contactCards = [
   },
   {
     icon: 'call',
-    title: 'Phone',
+    title: 'Phone (Primary)',
     text: contactPhone,
+  },
+  {
+    icon: 'call',
+    title: 'Phone (Secondary)',
+    text: contactPhoneSecondary,
   },
 ]
 
@@ -344,9 +351,14 @@ function App() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [isPageReady, setIsPageReady] = useState(false)
   const [scrollDepth, setScrollDepth] = useState(0)
+  const [navFeedback, setNavFeedback] = useState('')
   const [activePage, setActivePage] = useState(() => {
     if (window.location.pathname.startsWith('/about')) {
       return 'about'
+    }
+
+    if (window.location.pathname.startsWith('/gallery')) {
+      return 'gallery'
     }
 
     if (window.location.pathname.startsWith('/services')) {
@@ -362,10 +374,27 @@ function App() {
     dialects: 0,
     people: 0,
   })
+  const [homeForm, setHomeForm] = useState({ fullName: '', email: '', message: '' })
+  const [servicesForm, setServicesForm] = useState({ fullName: '', email: '', message: '' })
+  const [partnerForm, setPartnerForm] = useState({ fullName: '', email: '', message: '' })
+  const [homeFormState, setHomeFormState] = useState({ status: 'idle', message: '' })
+  const [servicesFormState, setServicesFormState] = useState({ status: 'idle', message: '' })
+  const [partnerFormState, setPartnerFormState] = useState({ status: 'idle', message: '' })
+  const [isHomeSubmitting, setIsHomeSubmitting] = useState(false)
+  const [isServicesSubmitting, setIsServicesSubmitting] = useState(false)
+  const [isPartnerSubmitting, setIsPartnerSubmitting] = useState(false)
+  const [isPartnerModalOpen, setIsPartnerModalOpen] = useState(false)
   const impactSectionRef = useRef(null)
+  const homeEnquiryRef = useRef(null)
+  const servicesEnquiryRef = useRef(null)
+  const partnerModalRef = useRef(null)
+  const lastFocusedElementRef = useRef(null)
+  const feedbackTimerRef = useRef(0)
+  const pendingScrollTargetRef = useRef('')
   const hasAnimatedImpact = useRef(false)
   const isAboutPage = activePage === 'about'
   const isServicesPage = activePage === 'services'
+  const isGalleryPage = activePage === 'gallery'
   const isHomePage = activePage === 'home'
   const isLoading = !isPageReady
   const loaderDurationMs = 3000
@@ -411,6 +440,8 @@ function App() {
     const onPopState = () => {
       if (window.location.pathname.startsWith('/about')) {
         setActivePage('about')
+      } else if (window.location.pathname.startsWith('/gallery')) {
+        setActivePage('gallery')
       } else if (window.location.pathname.startsWith('/services')) {
         setActivePage('services')
       } else {
@@ -425,11 +456,33 @@ function App() {
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
-  const navigateTo = (page) => (event) => {
-    event.preventDefault()
+  const showNavFeedback = (nextPage) => {
+    const labels = {
+      home: 'Now viewing Home',
+      about: 'Now viewing About',
+      services: 'Now viewing Services',
+      gallery: 'Now viewing Gallery',
+    }
 
+    setNavFeedback(labels[nextPage] ?? 'Page updated')
+    if (feedbackTimerRef.current) {
+      window.clearTimeout(feedbackTimerRef.current)
+    }
+
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setNavFeedback('')
+    }, 1700)
+  }
+
+  const goToPage = (page, smooth = true) => {
     const nextPath =
-      page === 'about' ? '/about' : page === 'services' ? '/services' : '/'
+      page === 'about'
+        ? '/about'
+        : page === 'services'
+          ? '/services'
+          : page === 'gallery'
+            ? '/gallery'
+            : '/'
 
     if (window.location.pathname !== nextPath) {
       window.history.pushState({}, '', nextPath)
@@ -437,8 +490,256 @@ function App() {
 
     setActivePage(page)
     setIsMobileMenuOpen(false)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    showNavFeedback(page)
+    window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' })
   }
+
+  const navigateTo = (page) => (event) => {
+    event.preventDefault()
+    goToPage(page, true)
+  }
+
+  const easeInOutCubic = (value) =>
+    value < 0.5 ? 4 * value * value * value : 1 - Math.pow(-2 * value + 2, 3) / 2
+
+  const smoothScrollToElement = (element) => {
+    if (!element) {
+      return
+    }
+
+    const offset = window.innerWidth < 980 ? 74 : 90
+    const start = window.scrollY
+    const target = element.getBoundingClientRect().top + window.scrollY - offset
+    const distance = target - start
+    const duration = 760
+    let startTime = 0
+
+    const run = (timestamp) => {
+      if (!startTime) {
+        startTime = timestamp
+      }
+
+      const progress = Math.min((timestamp - startTime) / duration, 1)
+      const eased = easeInOutCubic(progress)
+      window.scrollTo(0, start + distance * eased)
+
+      if (progress < 1) {
+        window.requestAnimationFrame(run)
+      }
+    }
+
+    window.requestAnimationFrame(run)
+  }
+
+  const scrollToEnquiry = () => {
+    if (isServicesPage) {
+      smoothScrollToElement(servicesEnquiryRef.current)
+      return
+    }
+
+    if (isHomePage) {
+      smoothScrollToElement(homeEnquiryRef.current)
+      return
+    }
+
+    pendingScrollTargetRef.current = 'home-enquiry'
+    goToPage('home', false)
+  }
+
+  useEffect(() => {
+    if (!pendingScrollTargetRef.current) {
+      return
+    }
+
+    const token = pendingScrollTargetRef.current
+    pendingScrollTargetRef.current = ''
+    const targetElement =
+      token === 'services-enquiry' ? servicesEnquiryRef.current : homeEnquiryRef.current
+
+    const timer = window.setTimeout(() => {
+      smoothScrollToElement(targetElement)
+    }, 120)
+
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [activePage])
+
+  const isEmailValid = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+
+  const submitToFormspree = async (payload) => {
+    const response = await fetch(formspreeEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+    })
+
+    if (!response.ok) {
+      throw new Error('Form submission failed')
+    }
+  }
+
+  const handleHomeFormSubmit = async (event) => {
+    event.preventDefault()
+
+    const payload = {
+      name: homeForm.fullName.trim(),
+      email: homeForm.email.trim(),
+      message: homeForm.message.trim(),
+      formType: 'home-contact',
+    }
+
+    if (!payload.name || !payload.email || !isEmailValid(payload.email) || !payload.message) {
+      setHomeFormState({
+        status: 'error',
+        message: 'Please provide your name, a valid email address, and a message.',
+      })
+      return
+    }
+
+    setIsHomeSubmitting(true)
+    setHomeFormState({ status: 'idle', message: '' })
+
+    try {
+      await submitToFormspree(payload)
+      setHomeForm({ fullName: '', email: '', message: '' })
+      setHomeFormState({ status: 'success', message: 'Thanks. Your message has been sent.' })
+    } catch {
+      setHomeFormState({
+        status: 'error',
+        message: 'Submission failed. Please try again shortly.',
+      })
+    } finally {
+      setIsHomeSubmitting(false)
+    }
+  }
+
+  const handleServicesFormSubmit = async (event) => {
+    event.preventDefault()
+
+    const payload = {
+      name: servicesForm.fullName.trim(),
+      email: servicesForm.email.trim(),
+      message: servicesForm.message.trim(),
+      formType: 'services-enquiry',
+    }
+
+    if (!payload.name || !payload.email || !isEmailValid(payload.email) || !payload.message) {
+      setServicesFormState({
+        status: 'error',
+        message: 'Please provide your name, a valid email address, and a message.',
+      })
+      return
+    }
+
+    setIsServicesSubmitting(true)
+    setServicesFormState({ status: 'idle', message: '' })
+
+    try {
+      await submitToFormspree(payload)
+      setServicesForm({ fullName: '', email: '', message: '' })
+      setServicesFormState({ status: 'success', message: 'Thanks. Your message has been sent.' })
+    } catch {
+      setServicesFormState({
+        status: 'error',
+        message: 'Submission failed. Please try again shortly.',
+      })
+    } finally {
+      setIsServicesSubmitting(false)
+    }
+  }
+
+  const openPartnerModal = (event) => {
+    lastFocusedElementRef.current = event?.currentTarget ?? null
+    setPartnerFormState({ status: 'idle', message: '' })
+    setIsPartnerModalOpen(true)
+  }
+
+  const closePartnerModal = () => {
+    setIsPartnerModalOpen(false)
+    window.setTimeout(() => {
+      if (lastFocusedElementRef.current) {
+        lastFocusedElementRef.current.focus()
+      }
+    }, 80)
+  }
+
+  const handlePartnerFormSubmit = async (event) => {
+    event.preventDefault()
+
+    const payload = {
+      name: partnerForm.fullName.trim(),
+      email: partnerForm.email.trim(),
+      message: partnerForm.message.trim(),
+      formType: 'partner-modal',
+    }
+
+    if (!payload.name || !payload.email || !isEmailValid(payload.email) || !payload.message) {
+      setPartnerFormState({
+        status: 'error',
+        message: 'Please provide your name, a valid email address, and a message.',
+      })
+      return
+    }
+
+    setIsPartnerSubmitting(true)
+    setPartnerFormState({ status: 'idle', message: '' })
+
+    try {
+      await submitToFormspree(payload)
+      setPartnerForm({ fullName: '', email: '', message: '' })
+      setPartnerFormState({
+        status: 'success',
+        message: 'Partnership request sent successfully.',
+      })
+    } catch {
+      setPartnerFormState({
+        status: 'error',
+        message: 'Unable to submit right now. Please try again.',
+      })
+    } finally {
+      setIsPartnerSubmitting(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!isPartnerModalOpen) {
+      document.body.style.overflow = ''
+      return undefined
+    }
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        closePartnerModal()
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    const focusTimer = window.setTimeout(() => {
+      const firstInput = partnerModalRef.current?.querySelector('input')
+      firstInput?.focus()
+    }, 60)
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.clearTimeout(focusTimer)
+      document.body.style.overflow = previousOverflow
+    }
+  }, [isPartnerModalOpen])
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) {
+        window.clearTimeout(feedbackTimerRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const revealSelector = [
@@ -470,6 +771,10 @@ function App() {
       '.services-languages-kicker',
       '.services-languages h2',
       '.service-language-chip',
+      '.gallery-kicker',
+      '.gallery-inner h1',
+      '.gallery-copy',
+      '.gallery-illustration',
       '.hero-chip',
       '.hero-copy h1',
       '.hero-copy p',
@@ -502,7 +807,6 @@ function App() {
       '.footer-contact h3',
       '.footer-contact p',
       '.footer-top',
-      '.footer-bottom',
     ].join(', ')
 
     const revealTargets = document.querySelectorAll(revealSelector)
@@ -637,6 +941,9 @@ function App() {
       </div>
 
       <div className={`page-shell${isPageReady ? ' is-ready' : ''}`}>
+      <p className={`nav-feedback${navFeedback ? ' is-visible' : ''}`} aria-live="polite" role="status">
+        {navFeedback}
+      </p>
       <header className={`top-nav-wrap${isNavScrolled ? ' is-scrolled' : ''}`}>
         <nav className="top-nav" aria-label="Main navigation">
           <a className="brand" href="/" aria-label="Everlag Africa home" onClick={navigateTo('home')}>
@@ -673,13 +980,22 @@ function App() {
                 SERVICES
               </a>
             </li>
+            <li>
+              <a
+                className={activePage === 'gallery' ? 'active' : ''}
+                href="/gallery"
+                onClick={navigateTo('gallery')}
+              >
+                GALLERY
+              </a>
+            </li>
           </ul>
 
           <div className="cta-group">
-            <button className="btn btn-ghost" type="button">
+            <button className="btn btn-ghost" type="button" onClick={scrollToEnquiry}>
               Learn More
             </button>
-            <button className="btn btn-solid" type="button">
+            <button className="btn btn-solid" type="button" onClick={scrollToEnquiry}>
               Request Demo
             </button>
           </div>
@@ -706,10 +1022,13 @@ function App() {
             <a href="/services" onClick={navigateTo('services')}>
               Services
             </a>
-            <button type="button" className="btn btn-ghost">
+            <a href="/gallery" onClick={navigateTo('gallery')}>
+              Gallery
+            </a>
+            <button type="button" className="btn btn-ghost" onClick={scrollToEnquiry}>
               Learn More
             </button>
-            <button type="button" className="btn btn-solid">
+            <button type="button" className="btn btn-solid" onClick={scrollToEnquiry}>
               Request Demo
             </button>
           </div>
@@ -753,7 +1072,7 @@ function App() {
                 the infrastructure for a truly connected Africa.
               </p>
 
-              <button className="about-mission-cta" type="button">
+              <button className="about-mission-cta" type="button" onClick={navigateTo('services')}>
                 Explore Our Services
                 <span className="material-symbols-outlined" aria-hidden="true">
                   arrow_forward
@@ -835,7 +1154,7 @@ function App() {
                   ))}
                 </ul>
 
-                <button className="service-mode-cta" type="button">
+                <button className="service-mode-cta" type="button" onClick={scrollToEnquiry}>
                   Request Demo
                   <span className="material-symbols-outlined" aria-hidden="true">
                     arrow_forward
@@ -870,7 +1189,7 @@ function App() {
       )}
 
       {isServicesPage && (
-        <section className="contact-section" aria-label="For more enquiries">
+        <section className="contact-section" aria-label="For more enquiries" ref={servicesEnquiryRef}>
           <div className="contact-inner">
             <p className="section-kicker">For More Enquiries</p>
             <h2>Let&apos;s Start the Conversation</h2>
@@ -880,33 +1199,66 @@ function App() {
             </p>
 
             <div className="contact-grid">
-              <form className="contact-form" onSubmit={(event) => event.preventDefault()}>
+              <form className="contact-form" onSubmit={handleServicesFormSubmit} noValidate>
                 <label>
                   Full Name
-                  <input type="text" name="fullName" placeholder="Your full name" />
+                  <input
+                    type="text"
+                    name="fullName"
+                    value={servicesForm.fullName}
+                    onChange={(event) =>
+                      setServicesForm((prev) => ({ ...prev, fullName: event.target.value }))
+                    }
+                    placeholder="Your full name"
+                    required
+                  />
                 </label>
 
                 <label>
                   Email Address
-                  <input type="email" name="email" placeholder="your@email.com" />
+                  <input
+                    type="email"
+                    name="email"
+                    value={servicesForm.email}
+                    onChange={(event) =>
+                      setServicesForm((prev) => ({ ...prev, email: event.target.value }))
+                    }
+                    placeholder="your@email.com"
+                    required
+                  />
                 </label>
 
                 <label>
                   Message <small>(max 500 chars)</small>
                   <textarea
                     name="message"
+                    value={servicesForm.message}
+                    onChange={(event) =>
+                      setServicesForm((prev) => ({ ...prev, message: event.target.value }))
+                    }
                     rows="3"
                     maxLength="500"
                     placeholder="Tell us about your interest..."
+                    required
                   ></textarea>
                 </label>
 
-                <button type="submit" className="contact-submit">
+                <button type="submit" className="contact-submit" disabled={isServicesSubmitting}>
                   <span className="material-symbols-outlined" aria-hidden="true">
                     send
                   </span>
-                  Send Message
+                  {isServicesSubmitting ? 'Sending...' : 'Send Message'}
                 </button>
+
+                {servicesFormState.message ? (
+                  <p
+                    className={`form-feedback is-${servicesFormState.status}`}
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {servicesFormState.message}
+                  </p>
+                ) : null}
               </form>
 
               <div className="contact-aside">
@@ -958,13 +1310,13 @@ function App() {
           </p>
 
           <div className="hero-actions">
-            <button className="hero-btn hero-btn-primary" type="button">
+            <button className="hero-btn hero-btn-primary" type="button" onClick={scrollToEnquiry}>
               Request Demo
               <span className="material-symbols-outlined" aria-hidden="true">
                 arrow_forward
               </span>
             </button>
-            <button className="hero-btn hero-btn-secondary" type="button">
+            <button className="hero-btn hero-btn-secondary" type="button" onClick={openPartnerModal}>
               Partner With Us
             </button>
           </div>
@@ -1331,7 +1683,7 @@ function App() {
         </div>
       </section>
 
-      <section className="founder-section" aria-label="Founder message">
+      {/* <section className="founder-section" aria-label="Founder message">
         <div className="founder-inner">
           <p className="section-kicker">Founder</p>
           <h2>The Vision Behind Everlag</h2>
@@ -1357,7 +1709,7 @@ function App() {
             </a>
           </article>
         </div>
-      </section>
+      </section> */}
 
       <section className="investors-section" aria-label="Investors">
         <div className="investors-inner">
@@ -1380,7 +1732,7 @@ function App() {
             ))}
           </div>
 
-          <button className="investor-cta" type="button">
+          <button className="investor-cta" type="button" onClick={openPartnerModal}>
             <span className="material-symbols-outlined" aria-hidden="true">
               calendar_month
             </span>
@@ -1414,14 +1766,14 @@ function App() {
                 transforming communication across Ghana and Africa.
               </p>
             </div>
-            <button type="button" className="partnership-cta-btn">
+            <button type="button" className="partnership-cta-btn" onClick={openPartnerModal}>
               Apply for Partnership
             </button>
           </article>
         </div>
       </section>
 
-      <section className="contact-section" aria-label="Get in touch">
+      <section className="contact-section" aria-label="Get in touch" ref={homeEnquiryRef}>
         <div className="contact-inner">
           <p className="section-kicker">Get In Touch</p>
           <h2>Let&apos;s Start the Conversation</h2>
@@ -1431,33 +1783,60 @@ function App() {
           </p>
 
           <div className="contact-grid">
-            <form className="contact-form" onSubmit={(event) => event.preventDefault()}>
+            <form className="contact-form" onSubmit={handleHomeFormSubmit} noValidate>
               <label>
                 Full Name
-                <input type="text" name="fullName" placeholder="Your full name" />
+                <input
+                  type="text"
+                  name="fullName"
+                  value={homeForm.fullName}
+                  onChange={(event) =>
+                    setHomeForm((prev) => ({ ...prev, fullName: event.target.value }))
+                  }
+                  placeholder="Your full name"
+                  required
+                />
               </label>
 
               <label>
                 Email Address
-                <input type="email" name="email" placeholder="your@email.com" />
+                <input
+                  type="email"
+                  name="email"
+                  value={homeForm.email}
+                  onChange={(event) => setHomeForm((prev) => ({ ...prev, email: event.target.value }))}
+                  placeholder="your@email.com"
+                  required
+                />
               </label>
 
               <label>
                 Message <small>(max 500 chars)</small>
                 <textarea
                   name="message"
+                  value={homeForm.message}
+                  onChange={(event) =>
+                    setHomeForm((prev) => ({ ...prev, message: event.target.value }))
+                  }
                   rows="3"
                   maxLength="500"
                   placeholder="Tell us about your interest..."
+                  required
                 ></textarea>
               </label>
 
-              <button type="submit" className="contact-submit">
+              <button type="submit" className="contact-submit" disabled={isHomeSubmitting}>
                 <span className="material-symbols-outlined" aria-hidden="true">
                   send
                 </span>
-                Send Message
+                {isHomeSubmitting ? 'Sending...' : 'Send Message'}
               </button>
+
+              {homeFormState.message ? (
+                <p className={`form-feedback is-${homeFormState.status}`} role="status" aria-live="polite">
+                  {homeFormState.message}
+                </p>
+              ) : null}
             </form>
 
             <div className="contact-aside">
@@ -1486,6 +1865,106 @@ function App() {
       </section>
         </>
       )}
+
+      {isGalleryPage && (
+        <section className="gallery-section" aria-label="Gallery page">
+          <div className="gallery-inner">
+            <p className="gallery-kicker">GALLERY</p>
+            <h1>Moments We Will Share</h1>
+            <p className="gallery-copy">
+              Our journey is just beginning. This gallery will showcase key moments,
+              investor meetings, and milestones as we grow across Africa.
+            </p>
+
+            <div className="gallery-illustration" aria-hidden="true">
+              <div className="gallery-illustration-screen"></div>
+              <div className="gallery-illustration-card"></div>
+              <div className="gallery-illustration-users">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <div
+        className={`partner-modal-overlay${isPartnerModalOpen ? ' is-open' : ''}`}
+        onClick={closePartnerModal}
+        aria-hidden={!isPartnerModalOpen}
+      >
+        <section
+          ref={partnerModalRef}
+          className="partner-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Partner with us"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <button type="button" className="partner-modal-close" onClick={closePartnerModal}>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              close
+            </span>
+          </button>
+
+          <p className="partner-modal-kicker">Partner With Us</p>
+          <h2>Let&apos;s Build Language Access Together</h2>
+          <p className="partner-modal-copy">
+            Share your partnership interest and our team will reach out.
+          </p>
+
+          <form className="partner-modal-form" onSubmit={handlePartnerFormSubmit} noValidate>
+            <label>
+              Name
+              <input
+                type="text"
+                value={partnerForm.fullName}
+                onChange={(event) =>
+                  setPartnerForm((prev) => ({ ...prev, fullName: event.target.value }))
+                }
+                placeholder="Your name"
+                required
+              />
+            </label>
+
+            <label>
+              Email
+              <input
+                type="email"
+                value={partnerForm.email}
+                onChange={(event) => setPartnerForm((prev) => ({ ...prev, email: event.target.value }))}
+                placeholder="you@email.com"
+                required
+              />
+            </label>
+
+            <label>
+              Message
+              <textarea
+                rows="3"
+                maxLength="500"
+                value={partnerForm.message}
+                onChange={(event) =>
+                  setPartnerForm((prev) => ({ ...prev, message: event.target.value }))
+                }
+                placeholder="Tell us about your organization"
+                required
+              ></textarea>
+            </label>
+
+            <button className="partner-modal-submit" type="submit" disabled={isPartnerSubmitting}>
+              {isPartnerSubmitting ? 'Sending...' : 'Send Request'}
+            </button>
+
+            {partnerFormState.message ? (
+              <p className={`form-feedback is-${partnerFormState.status}`} role="status" aria-live="polite">
+                {partnerFormState.message}
+              </p>
+            ) : null}
+          </form>
+        </section>
+      </div>
 
       <footer className="site-footer" aria-label="Site footer">
         <div className="footer-inner">
@@ -1516,6 +1995,7 @@ function App() {
               <a href="/" onClick={navigateTo('home')}>Home</a>
               <a href="/about" onClick={navigateTo('about')}>About</a>
               <a href="/services" onClick={navigateTo('services')}>Services</a>
+              <a href="/gallery" onClick={navigateTo('gallery')}>Gallery</a>
             </nav>
 
             <nav className="footer-links" aria-label="Contact links">
@@ -1524,6 +2004,7 @@ function App() {
               <a href={`tel:${contactPhone.replace(/\s+/g, '')}`}>Call Us</a>
               <a href="/about" onClick={navigateTo('about')}>Our Story</a>
               <a href="/services" onClick={navigateTo('services')}>What We Do</a>
+              <a href="/gallery" onClick={navigateTo('gallery')}>Gallery</a>
             </nav>
 
             <section className="footer-contact" aria-label="Footer contact details">
@@ -1546,12 +2027,23 @@ function App() {
                 </span>
                 {contactPhone}
               </p>
+              <p>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  call
+                </span>
+                {contactPhoneSecondary}
+              </p>
             </section>
           </div>
 
           <div className="footer-bottom">
-            <p>&copy; {new Date().getFullYear()} Everlag Africa. All rights reserved.</p>
-            <p>Built for Africa</p>
+            <p>&copy; Everlag Africa. All rights reserved.</p>
+            <p>
+              Powered by{' '}
+              <a href="https://elitron-portfolio.vercel.app/" target="_blank" rel="noreferrer">
+                Elitron
+              </a>
+            </p>
           </div>
         </div>
       </footer>
